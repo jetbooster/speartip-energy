@@ -82,10 +82,11 @@ afterEach(() => {
 });
 
 describe('runHeatingCheck', () => {
-  test('overnight, heats every unit except the main bedroom to 19°C', async () => {
+  test('overnight, heats every unit except the main bedroom, the lounge to 17.5°C and the rest to 19°C', async () => {
     await heating.runHeatingCheck(NIGHT);
     expect(states()).toEqual({ 'climate.lounge': 'heat', 'climate.bedroom': 'off', 'climate.guest_bedroom': 'heat' });
-    expect(house['climate.lounge'].temperature).toBe(19);
+    expect(house['climate.lounge'].temperature).toBe(17.5);
+    expect(house['climate.guest_bedroom'].temperature).toBe(19);
     expect(sent('POST /api/services/climate/set_temperature')[0]?.headers.get('authorization'))
       .toBe('Bearer test-ha-token');
   });
@@ -146,6 +147,16 @@ describe('runHeatingCheck', () => {
     battery = 85;
     await heating.runHeatingCheck(new Date('2027-01-16T05:30:05Z'));
     expect(Object.values(states())).toEqual(['off', 'off', 'off']);
+  });
+
+  test('heats the lounge to its 17.5°C override during the day too, and still turns it off afterwards', async () => {
+    battery = 95;
+    await heating.runHeatingCheck(DAY);
+    expect(house['climate.lounge']).toEqual({ state: 'heat', temperature: 17.5 });
+    expect(house['climate.bedroom']).toEqual({ state: 'heat', temperature: 19 });
+    battery = 79;
+    await heating.runHeatingCheck(DAY);
+    expect(house['climate.lounge'].state).toBe('off');
   });
 
   test('turns its units off again when the cheap rate ends', async () => {

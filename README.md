@@ -31,7 +31,7 @@ The display has to have the charging key before this works. Open the page once a
 
 Every half hour (on the :00 and :30) the backend checks whether to heat the house with the AC units instead of gas:
 
-- On the overnight rate (23:30 to 05:30 UK time) it heats the lounge and guest bedroom to 19°C
+- On the overnight rate (23:30 to 05:30 UK time) it heats the lounge and guest bedroom to 19°C (17.5°C for the lounge, whose own sensor reads low; the override is `targetTemperature` in `server/heating/index.ts`)
 - During the day it heats all three once the home battery is at 90% or more and the panels are producing over 0.5 kW. It carries on until the battery drops below 80%, so a cloudy afternoon doesn't flip the units on and off every half hour.
 - Outside those windows it turns off the units it switched on.
 

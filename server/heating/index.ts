@@ -22,10 +22,13 @@ interface AcUnit {
   entityId: string;
   /** We sleep better slightly cooler, so this one is left off on the overnight rate. */
   skipOvernight?: boolean;
+  /** Overrides TARGET_TEMPERATURE for this unit. */
+  targetTemperature?: number;
 }
 
 export const AC_UNITS: AcUnit[] = [
-  { entityId: 'climate.lounge' },
+  // The lounge unit's own sensor reads low, so at 19°C the room gets too hot when it's in use during the day.
+  { entityId: 'climate.lounge', targetTemperature: 17.5 },
   { entityId: 'climate.bedroom', skipOvernight: true },
   { entityId: 'climate.guest_bedroom' },
 ];
@@ -80,8 +83,10 @@ const writeState = (state: HeatingState) => {
   renameSync(tmp, STATE_FILE);
 };
 
-const isStillOurs = (state: string, attributes: Record<string, unknown>) =>
-  state === 'heat' && Number(attributes.temperature) === TARGET_TEMPERATURE;
+const targetFor = (unit: AcUnit) => unit.targetTemperature ?? TARGET_TEMPERATURE;
+
+const isStillOurs = (unit: AcUnit, state: string, attributes: Record<string, unknown>) =>
+  state === 'heat' && Number(attributes.temperature) === targetFor(unit);
 
 interface Readings {
   batteryPercent: number;
@@ -115,13 +120,15 @@ export const runHeatingCheck = async (now = new Date()) => {
   const owned = new Set(saved.owned);
   const handsOff = new Set(saved.handsOff);
 
-  for (const { entityId } of AC_UNITS) {
+  for (const unit of AC_UNITS) {
+    const { entityId } = unit;
+    const target = targetFor(unit);
     try {
       if (!wanted.has(entityId)) {
         handsOff.delete(entityId);
         if (owned.has(entityId)) {
           const { state, attributes } = await getState(entityId);
-          if (isStillOurs(state, attributes)) {
+          if (isStillOurs(unit, state, attributes)) {
             await callService('climate', 'turn_off', { entity_id: entityId });
             console.log(`Heating: turned off ${entityId}`);
           }
@@ -134,7 +141,7 @@ export const runHeatingCheck = async (now = new Date()) => {
       }
       const { state, attributes } = await getState(entityId);
       if (owned.has(entityId)) {
-        if (!isStillOurs(state, attributes)) {
+        if (!isStillOurs(unit, state, attributes)) {
           console.log(`Heating: ${entityId} was changed by hand, leaving it alone`);
           owned.delete(entityId);
           handsOff.add(entityId);
@@ -145,9 +152,9 @@ export const runHeatingCheck = async (now = new Date()) => {
       if (state === 'off') {
         // Two calls: MELCloud Home ignores an hvac_mode sent along with set_temperature.
         await callService('climate', 'set_hvac_mode', { entity_id: entityId, hvac_mode: 'heat' });
-        await callService('climate', 'set_temperature', { entity_id: entityId, temperature: TARGET_TEMPERATURE });
+        await callService('climate', 'set_temperature', { entity_id: entityId, temperature: target });
         owned.add(entityId);
-        console.log(`Heating: heating with ${entityId} to ${TARGET_TEMPERATURE}°C`
+        console.log(`Heating: heating with ${entityId} to ${target}°C`
           + ` (${cheapRate ? 'overnight rate' : `battery ${batteryPercent}%`})`);
       }
     }
