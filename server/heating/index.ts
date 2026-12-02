@@ -88,6 +88,10 @@ const targetFor = (unit: AcUnit) => unit.targetTemperature ?? TARGET_TEMPERATURE
 const isStillOurs = (unit: AcUnit, state: string, attributes: Record<string, unknown>) =>
   state === 'heat' && Number(attributes.temperature) === targetFor(unit);
 
+// MELCloud drops out for a minute or two at a time, sometimes for hours on end. A reading taken then says
+// nothing about whether someone changed the unit, so the job keeps it and looks again next time.
+const isUnreachable = (state: string) => state === 'unavailable' || state === 'unknown';
+
 interface Readings {
   batteryPercent: number;
   solarKw: number;
@@ -128,6 +132,10 @@ export const runHeatingCheck = async (now = new Date()) => {
         handsOff.delete(entityId);
         if (owned.has(entityId)) {
           const { state, attributes } = await getState(entityId);
+          if (isUnreachable(state)) {
+            console.log(`Heating: ${entityId} is ${state}, will try to turn it off next time`);
+            continue;
+          }
           if (isStillOurs(unit, state, attributes)) {
             await callService('climate', 'turn_off', { entity_id: entityId });
             console.log(`Heating: turned off ${entityId}`);
@@ -141,7 +149,7 @@ export const runHeatingCheck = async (now = new Date()) => {
       }
       const { state, attributes } = await getState(entityId);
       if (owned.has(entityId)) {
-        if (!isStillOurs(unit, state, attributes)) {
+        if (!isUnreachable(state) && !isStillOurs(unit, state, attributes)) {
           console.log(`Heating: ${entityId} was changed by hand, leaving it alone`);
           owned.delete(entityId);
           handsOff.add(entityId);

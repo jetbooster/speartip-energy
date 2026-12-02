@@ -195,6 +195,28 @@ describe('runHeatingCheck', () => {
     expect(house['climate.lounge'].state).toBe('heat');
   });
 
+  test('a unit that is unavailable mid-night is not mistaken for a change by hand', async () => {
+    await heating.runHeatingCheck(NIGHT);
+    house['climate.lounge'].state = 'unavailable';
+    house['climate.guest_bedroom'].state = 'unknown';
+    await heating.runHeatingCheck(new Date('2027-01-16T03:30:05Z'));
+    house['climate.lounge'].state = 'heat';
+    house['climate.guest_bedroom'].state = 'heat';
+    await heating.runHeatingCheck(new Date('2027-01-16T05:30:05Z'));
+    expect(Object.values(states())).toEqual(['off', 'off', 'off']);
+  });
+
+  test('a unit that is unavailable when the cheap rate ends is turned off once it is back', async () => {
+    await heating.runHeatingCheck(NIGHT);
+    house['climate.lounge'].state = 'unavailable';
+    await heating.runHeatingCheck(new Date('2027-01-16T05:30:05Z'));
+    // The fake applies turn_off even to an unavailable unit, so this shows none was sent.
+    expect(house['climate.lounge'].state).toBe('unavailable');
+    house['climate.lounge'].state = 'heat';
+    await heating.runHeatingCheck(new Date('2027-01-16T06:00:05Z'));
+    expect(house['climate.lounge'].state).toBe('off');
+  });
+
   test('remembers which units it owns across a restart', async () => {
     await heating.runHeatingCheck(NIGHT);
     heating = await freshImport<Heating>('../heating/index');
