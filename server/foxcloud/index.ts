@@ -1,7 +1,14 @@
 import { MD5 } from 'bun';
 import { cached } from '../cache';
 import { type CalendarDay, londonDay } from '../calendar';
-import type { DeviceQueryBody, DeviceQueryResponse, FoxCloudResponse, ReportQueryResponse } from './types';
+import type {
+  DeviceQueryBody,
+  DeviceQueryResponse,
+  FoxCloudResponse,
+  ReportQueryResponse,
+  SchedulerGroup,
+  SchedulerResponse,
+} from './types';
 
 const { FOXCLOUD_API_KEY, FOXCLOUD_SN } = process.env;
 
@@ -104,6 +111,31 @@ export const getTodayHourly = (now = new Date()) => getHourly(londonDay(now));
 
 // Hourly totals move slowly, and every call counts against FoxCloud's daily limit.
 export const getCachedTodayHourly = cached(() => getTodayHourly(), 10 * 60 * 1000);
+
+// The inverter's Mode Scheduler. Its periods repeat every day until changed.
+export const getSchedule = async (): Promise<SchedulerGroup[]> => {
+  const res = await fetchAndSign('/op/v1/device/scheduler/get', {
+    method: 'POST',
+    body: JSON.stringify({ deviceSN: FOXCLOUD_SN as string }),
+  });
+  const parsed = await res.json() as SchedulerResponse;
+  if (parsed.errno !== 0) {
+    throw new Error(`FoxCloud returned errno ${parsed.errno}`);
+  }
+  return parsed.result.groups;
+};
+
+// Replaces every period and switches the scheduler on.
+export const setSchedule = async (groups: SchedulerGroup[]) => {
+  const res = await fetchAndSign('/op/v1/device/scheduler/enable', {
+    method: 'POST',
+    body: JSON.stringify({ deviceSN: FOXCLOUD_SN as string, groups }),
+  });
+  const parsed = await res.json() as FoxCloudResponse<unknown>;
+  if (parsed.errno !== 0) {
+    throw new Error(`FoxCloud returned errno ${parsed.errno}`);
+  }
+};
 
 export const getVariables = async (): Promise<{ unit: string; name: Record<string, string> }[]> => {
   const res = await fetchAndSign('/op/v0/device/variable/get');

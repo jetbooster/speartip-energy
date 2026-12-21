@@ -16,6 +16,25 @@ interface Unit { state: string; temperature: number }
 let house: Record<string, Unit>;
 let battery: number | null;
 let solar: number;
+// What Octopus has planned for the car. null: Octopus can't be reached.
+let carSlots: { start: string; end: string }[] | null;
+
+const GRAPHQL = 'POST /v1/graphql/';
+
+const octopusReply = (body: string) => {
+  const { query } = JSON.parse(body) as { query: string };
+  if (carSlots === null) {
+    return new Response('Bad Gateway', { status: 502 });
+  }
+  const answers: [string, unknown][] = [
+    ['obtainKrakenToken', { obtainKrakenToken: { token: 'kraken' } }],
+    ['viewer', { viewer: { accounts: [{ number: 'A-1' }] } }],
+    ['devices', { devices: [{ id: 'car', deviceType: 'ELECTRIC_VEHICLES' }] }],
+    ['flexPlannedDispatches', { flexPlannedDispatches: carSlots.map(s => ({ ...s, type: 'SMART' })) }],
+    ['plannedDispatches', { plannedDispatches: [] }],
+  ];
+  return Response.json({ data: answers.find(([field]) => query.includes(field))?.[1] });
+};
 
 // A fake Home Assistant that applies the climate calls it receives, plus FoxCloud reporting `battery`.
 const mockHouse = () => {
@@ -27,6 +46,7 @@ const mockHouse = () => {
           { variable: 'SoC', value: battery },
           { variable: 'pvPower', value: solar },
         ] }] }),
+    [GRAPHQL]: call => octopusReply(sent(GRAPHQL)[call].body as string),
   };
   for (const id of UNITS) {
     routes[`GET /api/states/${id}`] = () => Response.json({
@@ -73,6 +93,7 @@ beforeEach(async () => {
   house = Object.fromEntries(UNITS.map(id => [id, { state: 'off', temperature: 21 }]));
   battery = 50;
   solar = 1.5;
+  carSlots = [];
   mockHouse();
   heating = await freshImport<Heating>('../heating/index');
 });
@@ -230,6 +251,43 @@ describe('runHeatingCheck', () => {
     battery = null;
     await heating.runHeatingCheck(DAY);
     expect(Object.values(states())).toEqual(['heat', 'heat', 'heat']);
+  });
+
+  test('heats like overnight during a car charging slot, main bedroom off', async () => {
+    carSlots = [{ start: '2027-01-15T11:30:00Z', end: '2027-01-15T13:00:00Z' }];
+    await heating.runHeatingCheck(DAY);
+    expect(states()).toEqual({ 'climate.lounge': 'heat', 'climate.bedroom': 'off', 'climate.guest_bedroom': 'heat' });
+    expect(house['climate.lounge'].temperature).toBe(17.5);
+  });
+
+  test('turns its units off again when the car slot ends', async () => {
+    carSlots = [{ start: '2027-01-15T11:30:00Z', end: '2027-01-15T12:30:00Z' }];
+    await heating.runHeatingCheck(DAY);
+    await heating.runHeatingCheck(new Date('2027-01-15T12:30:05Z'));
+    expect(Object.values(states())).toEqual(['off', 'off', 'off']);
+  });
+
+  test('ignores a car slot that isn\'t on yet', async () => {
+    carSlots = [{ start: '2027-01-15T13:00:00Z', end: '2027-01-15T14:00:00Z' }];
+    await heating.runHeatingCheck(DAY);
+    expect(Object.values(states())).toEqual(['off', 'off', 'off']);
+  });
+
+  test('a car slot doesn\'t interrupt heating from the battery', async () => {
+    battery = 95;
+    await heating.runHeatingCheck(DAY);
+    carSlots = [{ start: '2027-01-15T12:30:00Z', end: '2027-01-15T13:30:00Z' }];
+    battery = 85;
+    await heating.runHeatingCheck(new Date('2027-01-15T12:30:05Z'));
+    carSlots = [];
+    await heating.runHeatingCheck(new Date('2027-01-15T13:30:05Z'));
+    expect(Object.values(states())).toEqual(['heat', 'heat', 'heat']);
+  });
+
+  test('during the day, only the overnight rate counts as cheap if Octopus is down', async () => {
+    carSlots = null;
+    await heating.runHeatingCheck(DAY);
+    expect(Object.values(states())).toEqual(['off', 'off', 'off']);
   });
 
   test('still heats overnight if the battery reading fails', async () => {

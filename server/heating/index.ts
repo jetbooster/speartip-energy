@@ -3,11 +3,13 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { getValues } from '../foxcloud';
 import { callService, getState, isConfigured } from '../homeassistant';
+import * as octopus from '../octopus';
 import { isCheapRate } from '../tariff';
 
-// Heat with the AC units (air-to-air heat pumps) when electricity is cheap: either the overnight rate or a
-// battery full of solar. At a winter COP of ~2 that beats gas, but at the peak rate it doesn't, so the job
-// also switches its units off again once neither condition holds.
+// Heat with the AC units (air-to-air heat pumps) when electricity is cheap: the overnight rate, a slot Octopus
+// has planned for charging the car (the whole house gets the cheap rate then), or a battery full of solar. At a
+// winter COP of ~2 that beats gas, but at the peak rate it doesn't, so the job also switches its units off again
+// once none of those holds.
 
 export const TARGET_TEMPERATURE = 19;
 export const BATTERY_FULL_PERCENT = 90;
@@ -43,11 +45,11 @@ export const shouldHeatFromBattery = ({ batteryPercent, solarKw }: Readings, alr
     : batteryPercent >= BATTERY_FULL_PERCENT && solarKw > SOLAR_START_KW;
 
 export const wantedUnits = (cheapRate: boolean, batteryHeating: boolean): Set<string> => {
-  if (cheapRate) {
-    return new Set(AC_UNITS.filter(u => !u.skipOvernight).map(u => u.entityId));
-  }
   if (batteryHeating) {
     return new Set(AC_UNITS.map(u => u.entityId));
+  }
+  if (cheapRate) {
+    return new Set(AC_UNITS.filter(u => !u.skipOvernight).map(u => u.entityId));
   }
   return new Set();
 };
@@ -108,17 +110,37 @@ const getReadings = async (): Promise<Readings | null> => {
   }
 };
 
+// Whether Octopus has a car charging slot on now. If it can't be reached, only the overnight rate counts as cheap.
+const inCarSlot = async (now: Date) => {
+  if (!octopus.isConfigured()) {
+    return false;
+  }
+  try {
+    const dispatches = await octopus.getPlannedDispatches();
+    return dispatches.some(d => d.start <= now && now < d.end);
+  }
+  catch (err) {
+    console.error('Heating: failed to fetch the Octopus plan', err);
+    return false;
+  }
+};
+
 export const runHeatingCheck = async (now = new Date()) => {
-  const cheapRate = isCheapRate(now);
+  const overnight = isCheapRate(now);
+  const carSlot = !overnight && await inCarSlot(now);
+  const cheapRate = overnight || carSlot;
   const readings = await getReadings();
   if (!cheapRate && readings === null) {
     // Without the readings we can't tell whether to heat, so change nothing until next time.
     return;
   }
   const saved = readState();
-  // The overnight rate takes over from the battery; next morning starts afresh from the 90% threshold.
-  const batteryHeating = !cheapRate && readings !== null
-    && shouldHeatFromBattery(readings, saved.batteryHeating ?? false);
+  // The overnight rate takes over from the battery; next morning starts afresh from the 90% threshold. A car slot
+  // doesn't: battery heating carries on through it, without a reading if need be.
+  const wasBatteryHeating = saved.batteryHeating ?? false;
+  const batteryHeating = !overnight && (readings === null
+    ? wasBatteryHeating
+    : shouldHeatFromBattery(readings, wasBatteryHeating));
   const batteryPercent = readings?.batteryPercent;
   const wanted = wantedUnits(cheapRate, batteryHeating);
   const owned = new Set(saved.owned);
@@ -163,7 +185,7 @@ export const runHeatingCheck = async (now = new Date()) => {
         await callService('climate', 'set_temperature', { entity_id: entityId, temperature: target });
         owned.add(entityId);
         console.log(`Heating: heating with ${entityId} to ${target}°C`
-          + ` (${cheapRate ? 'overnight rate' : `battery ${batteryPercent}%`})`);
+          + ` (${overnight ? 'overnight rate' : carSlot ? 'car charging slot' : `battery ${batteryPercent}%`})`);
       }
     }
     catch (err) {

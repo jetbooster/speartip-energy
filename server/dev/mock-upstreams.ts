@@ -1,4 +1,4 @@
-// Fake FoxCloud, Easee and Home Assistant for `bun run dev:mock`, all on one port (their paths don't overlap).
+// Fake FoxCloud, Easee, Home Assistant and Octopus for `bun run dev:mock`, all on one port (their paths don't overlap).
 // Nothing is checked: any token or signature is accepted.
 //
 // Change what they report while it runs, e.g.:
@@ -6,7 +6,11 @@
 //   curl localhost:29990/_mock -d '{"chargerMode": 7}'            # car waiting for authorisation
 //   curl localhost:29990/_mock -d '{"todaySolar": 6, "todayPeakImport": 0.5}'  # where today's usage came from
 //   curl localhost:29990/_mock -d '{"gasHeating": false, "weather": "sunny", "cloudCover": 10}'
+//   curl localhost:29990/_mock -d '{"carSlots": [{"start": "2027-01-15T05:30:00Z", "end": "2027-01-15T07:00:00Z"}]}'
 //   curl localhost:29990/_mock                                    # show the current state
+
+import { describeGroup } from '../battery/schedule';
+import type { SchedulerGroup } from '../foxcloud/types';
 
 export const MOCK_CHARGER_ID = 'MOCKCHARGER';
 
@@ -31,6 +35,10 @@ interface MockState {
   cloudCover: number;
   indoorTemperature: number;
   gasHeating: boolean;
+  // Octopus: the slots it has planned for the car, as ISO times. Picked up within 5 minutes.
+  carSlots: { start: string; end: string }[];
+  // The inverter's Mode Scheduler as the battery job last set it. Read-only.
+  inverterSchedule: string[];
 }
 
 const state: MockState = {
@@ -48,6 +56,33 @@ const state: MockState = {
   cloudCover: 100,
   indoorTemperature: 17.8,
   gasHeating: true,
+  carSlots: [],
+  inverterSchedule: [],
+};
+
+// Starts as it was set in the FoxESS app, so the battery job has nothing to change until a car slot appears.
+let schedulerGroups: SchedulerGroup[] = [
+  { enable: 1, startHour: 0, startMinute: 0, endHour: 5, endMinute: 25, workMode: 'ForceCharge', minSocOnGrid: 10,
+    fdSoc: 95, fdPwr: 3200, maxSoc: 100 },
+  { enable: 1, startHour: 0, startMinute: 0, endHour: 23, endMinute: 59, workMode: 'SelfUse', minSocOnGrid: 10,
+    fdSoc: 100, fdPwr: 6000, maxSoc: 100 },
+];
+state.inverterSchedule = schedulerGroups.map(describeGroup);
+
+// Just enough of Octopus's GraphQL API for the battery job, picked by which field the query asks for.
+const octopus = async (req: Request) => {
+  const { query } = await req.json() as { query: string };
+  const answers: [string, unknown][] = [
+    ['obtainKrakenToken', { obtainKrakenToken: { token: 'mock-kraken' } }],
+    ['viewer', { viewer: { accounts: [{ number: 'A-MOCK' }] } }],
+    ['devices', { devices: [{ id: 'mock-car', deviceType: 'ELECTRIC_VEHICLES' }] }],
+    ['flexPlannedDispatches', { flexPlannedDispatches: state.carSlots.map(s => ({ ...s, type: 'SMART' })) }],
+    ['plannedDispatches', { plannedDispatches: [] }],
+  ];
+  const answer = answers.find(([field]) => query.includes(field));
+  return answer
+    ? Response.json({ data: answer[1] })
+    : Response.json({ errors: [{ message: 'Not mocked' }] });
 };
 
 interface Entity {
@@ -190,6 +225,15 @@ const handle = async (req: Request): Promise<Response> => {
   if (route === 'POST /op/v0/device/report/query') {
     return Response.json(foxcloudReport(await req.json() as { year: number; month: number; day: number }));
   }
+  if (route === 'POST /op/v1/device/scheduler/get') {
+    return Response.json({ errno: 0, result: { enable: 1, groups: schedulerGroups } });
+  }
+  if (route === 'POST /op/v1/device/scheduler/enable') {
+    schedulerGroups = (await req.json() as { groups: SchedulerGroup[] }).groups;
+    state.inverterSchedule = schedulerGroups.map(describeGroup);
+    console.log('[mock] inverter schedule is now', state.inverterSchedule.join(', '));
+    return Response.json({ errno: 0, result: null });
+  }
   if (route === 'GET /op/v0/device/variable/get') {
     return Response.json({ errno: 0, result: [] });
   }
@@ -209,6 +253,11 @@ const handle = async (req: Request): Promise<Response> => {
     state.chargerMode = command[1] === 'start' ? 3 : 6;
     console.log(`[mock] ${command[1]}_charging, charger mode is now ${state.chargerMode}`);
     return new Response(null, { status: 202 });
+  }
+
+  // Octopus
+  if (route === 'POST /v1/graphql/') {
+    return octopus(req);
   }
 
   // Home Assistant

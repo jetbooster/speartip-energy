@@ -1,6 +1,7 @@
 import path from 'path';
 import 'crypto';
 import type { ValuesResponse } from '../src/types/types';
+import { startBatterySchedule } from './battery';
 import { getChargingStatus } from './easee';
 import { keepTokensFresh } from './easee/auth';
 import { authoriseChargingHandler } from './easee/authorise';
@@ -46,6 +47,7 @@ console.log('Speartip Api backend started');
 
 keepTokensFresh();
 startHeatingSchedule();
+startBatterySchedule();
 
 Bun.serve({
   hostname: '127.0.0.1',

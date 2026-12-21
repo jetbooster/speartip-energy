@@ -15,6 +15,7 @@ Object.assign(process.env, {
   EASEE_TOKEN_FILE: path.join(TEST_DIR, 'easee-tokens.json'),
   SMARTCAR_STATE_FILE: path.join(TEST_DIR, 'smartcar-state.json'),
   HEATING_STATE_FILE: path.join(TEST_DIR, 'heating-state.json'),
+  BATTERY_STATE_FILE: path.join(TEST_DIR, 'battery-state.json'),
   ENERGY_HISTORY_FILE: path.join(TEST_DIR, 'energy-history.json'),
   HA_URL: 'http://ha.test:8123',
   HA_TOKEN: 'test-ha-token',
@@ -24,6 +25,7 @@ Object.assign(process.env, {
   FOXCLOUD_SN: 'TESTSN',
   SMARTCAR_WEBHOOK_ID: 'test-webhook-id',
   SMART_CAR_MANAGEMENT_KEY: 'test-management-key',
+  OCTOPUS_API_KEY: 'test-octopus-key',
 });
 
 export interface LoggedRequest {

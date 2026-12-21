@@ -2,7 +2,7 @@
 //   bun run dev          UI only, against a backend you've started yourself on 127.0.0.1:29999
 //   bun run dev:remote   UI against the real backend on hetzner, through an SSH tunnel over the tailnet
 //   bun run dev:mock     UI plus this checkout's backend (restarts on edits), with fake upstreams
-//                        (FoxCloud, Easee, Home Assistant). See mock-upstreams.ts to change what they report.
+//                        (FoxCloud, Easee, Home Assistant, Octopus). See mock-upstreams.ts to change what they report.
 import type { Subprocess } from 'bun';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -103,6 +103,7 @@ const mock = async () => {
     HA_URL: upstream,
     HA_TOKEN: 'mock',
     HEATING_STATE_FILE: path.join(stateDir, 'heating-state.json'),
+    BATTERY_STATE_FILE: path.join(stateDir, 'battery-state.json'),
     ENERGY_HISTORY_FILE: path.join(stateDir, 'energy-history.json'),
     SMARTCAR_STATE_FILE: smartcarFile,
     SMARTCAR_WEBHOOK_ID: 'mock',
@@ -110,6 +111,7 @@ const mock = async () => {
     SMART_CAR_CLIENT_SECRET: 'mock',
     SMART_CAR_MANAGEMENT_KEY: 'mock',
     OCTOPUS_API_KEY: 'mock',
+    OCTOPUS_API_ROOT: upstream,
     CHARGE_START_KEY: MOCK_CHARGE_KEY,
   });
   await waitForPort(BACKEND_PORT);
