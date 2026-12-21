@@ -5,6 +5,7 @@ import { startBatterySchedule } from './battery';
 import { getChargingStatus } from './easee';
 import { keepTokensFresh } from './easee/auth';
 import { authoriseChargingHandler } from './easee/authorise';
+import { startChargerWatchdog } from './easee/watchdog';
 import { energySources } from './energy';
 import { getCachedEnergyHistory } from './energy/history';
 import { getCachedTodayHourly, getCachedValues, getVariables } from './foxcloud';
@@ -48,6 +49,7 @@ console.log('Speartip Api backend started');
 keepTokensFresh();
 startHeatingSchedule();
 startBatterySchedule();
+startChargerWatchdog();
 
 Bun.serve({
   hostname: '127.0.0.1',

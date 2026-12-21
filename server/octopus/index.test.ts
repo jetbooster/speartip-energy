@@ -63,6 +63,13 @@ test('leaves out boost charges, which are at the normal rate', async () => {
   expect(await octopus.getPlannedDispatches()).toEqual([]);
 });
 
+test('includes boost charges when asked, for the charger', async () => {
+  answers.flexPlannedDispatches = () => ({ flexPlannedDispatches: [
+    { start: '2027-01-15T21:00:00Z', end: '2027-01-15T22:00:00Z', type: 'BOOST' },
+  ] });
+  expect(await octopus.getPlannedDispatches({ includeBoost: true })).toHaveLength(1);
+});
+
 test('falls back to the older query when the newer one errors', async () => {
   answers.plannedDispatches = () => ({ plannedDispatches: [
     { start: '2027-01-15T21:00:00Z', end: '2027-01-15T22:00:00Z', meta: { source: 'smart-charge' } },

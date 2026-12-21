@@ -75,32 +75,36 @@ const getSmartDevice = cached(async (): Promise<SmartDevice> => {
 const toDispatch = ({ start, end }: { start: string; end: string }): Dispatch =>
   ({ start: new Date(start), end: new Date(end) });
 
-// Boost charges are billed at the normal rate, so they're left out.
-const flexDispatches = async (token: string, { deviceId }: SmartDevice) => {
+// Boost charges are billed at the normal rate, so they're left out unless asked for.
+const flexDispatches = async (token: string, { deviceId }: SmartDevice, includeBoost: boolean) => {
   const data = await query<{ flexPlannedDispatches: { start: string; end: string; type: string }[] }>(
     'query($device: String!) { flexPlannedDispatches(deviceId: $device) { start end type } }',
     { device: deviceId },
     token,
   );
-  return data.flexPlannedDispatches.filter(d => d.type !== 'BOOST').map(toDispatch);
+  return data.flexPlannedDispatches.filter(d => includeBoost || d.type !== 'BOOST').map(toDispatch);
 };
 
 // The older query, which Octopus is phasing out. Its "bump-charge" is a boost.
-const legacyDispatches = async (token: string, { accountNumber }: SmartDevice) => {
+const legacyDispatches = async (token: string, { accountNumber }: SmartDevice, includeBoost: boolean) => {
   const data = await query<{ plannedDispatches: { start: string; end: string; meta: { source: string | null } }[] }>(
     'query($account: String!) { plannedDispatches(accountNumber: $account) { start end meta { source } } }',
     { account: accountNumber },
     token,
   );
-  return data.plannedDispatches.filter(d => d.meta.source !== 'bump-charge').map(toDispatch);
+  return data.plannedDispatches.filter(d => includeBoost || d.meta.source !== 'bump-charge').map(toDispatch);
 };
 
 // The cheap-rate slots Octopus has planned for the car. Asks both APIs, because flexPlannedDispatches errors
 // (KT-CT-4340) whenever there's no plan, and plannedDispatches is going away. Fails only if both do.
-export const getPlannedDispatches = async (): Promise<Dispatch[]> => {
+// `includeBoost` adds boost charges: not cheap, but the car still wants to charge then.
+export const getPlannedDispatches = async ({ includeBoost = false } = {}): Promise<Dispatch[]> => {
   const token = await getToken();
   const device = await getSmartDevice();
-  const results = await Promise.allSettled([flexDispatches(token, device), legacyDispatches(token, device)]);
+  const results = await Promise.allSettled([
+    flexDispatches(token, device, includeBoost),
+    legacyDispatches(token, device, includeBoost),
+  ]);
   const failed = results.filter(r => r.status === 'rejected');
   if (failed.length === results.length) {
     throw failed[0].reason;

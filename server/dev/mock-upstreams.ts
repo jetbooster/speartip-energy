@@ -4,6 +4,7 @@
 // Change what they report while it runs, e.g.:
 //   curl localhost:29990/_mock -d '{"soc": 95, "solar": 3.1}'
 //   curl localhost:29990/_mock -d '{"chargerMode": 7}'            # car waiting for authorisation
+//   curl localhost:29990/_mock -d '{"chargerMode": 4}'            # charger thinks the car is full (Completed)
 //   curl localhost:29990/_mock -d '{"todaySolar": 6, "todayPeakImport": 0.5}'  # where today's usage came from
 //   curl localhost:29990/_mock -d '{"gasHeating": false, "weather": "sunny", "cloudCover": 10}'
 //   curl localhost:29990/_mock -d '{"carSlots": [{"start": "2027-01-15T05:30:00Z", "end": "2027-01-15T07:00:00Z"}]}'
@@ -248,9 +249,9 @@ const handle = async (req: Request): Promise<Response> => {
   if (route === 'GET /api/sites/1/state') {
     return Response.json(chargerState());
   }
-  const command = route.match(/^POST \/api\/chargers\/[^/]+\/commands\/(start|stop)_charging$/);
+  const command = route.match(/^POST \/api\/chargers\/[^/]+\/commands\/(start|stop|resume)_charging$/);
   if (command) {
-    state.chargerMode = command[1] === 'start' ? 3 : 6;
+    state.chargerMode = command[1] === 'stop' ? 6 : 3;
     console.log(`[mock] ${command[1]}_charging, charger mode is now ${state.chargerMode}`);
     return new Response(null, { status: 202 });
   }

@@ -92,3 +92,9 @@ export const startCharging = async () => {
 export const stopCharging = async () => {
   await request(`/api/chargers/${requireChargerId()}/commands/stop_charging`, { method: 'POST' });
 };
+
+export type ChargerCommand = 'start_charging' | 'stop_charging' | 'resume_charging';
+
+export const sendCommand = async (command: ChargerCommand) => {
+  await request(`/api/chargers/${requireChargerId()}/commands/${command}`, { method: 'POST' });
+};

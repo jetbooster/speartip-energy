@@ -40,6 +40,20 @@ It only takes over a unit that's off. If someone changes a unit by hand while th
 
 Its state lives in `~/.config/speartip-energy/heating-state.json`. The job is disabled entirely if `HA_URL` and `HA_TOKEN` aren't set.
 
+## The charger watchdog
+
+Octopus sends its charging plan to the car, not the Easee. If the car turns power down, the Easee can decide the car is full ("Completed") and not offer power again until the car is unplugged and plugged back in, so the car misses its slots.
+
+Every 5 minutes the backend reads the charger's state. If it has been Completed for two checks in a row while Octopus has a slot on (boost charges included) and the car isn't known to be at its 95% target, it nudges the charger. It tries `resume_charging` first, then `stop_charging` and `start_charging` 10 seconds apart, one per check. If the charger is still Completed after both, it logs that the car needs replugging and stops trying until the charger leaves Completed. Octopus is only asked when the charger is Completed.
+
+Nobody knows yet which nudge works, if either does. Each one is logged with what the charger did next:
+
+```bash
+journalctl -u octofox-api | grep Charger:
+```
+
+The list of nudges is `NUDGES` in `server/easee/watchdog.ts`. The watchdog is disabled if `OCTOPUS_API_KEY` or `EASEE_CHARGER_ID` isn't set.
+
 ## The battery job
 
 The home battery force charges overnight from 00:00 to 05:25. Intelligent Octopus Go also plans its own slots for charging the car, and the whole house gets the cheap rate during them, but those slots often run past 05:30 or start before midnight. Outside the overnight window the battery would be on self-use, and the car would drain it.
@@ -77,6 +91,7 @@ In `dev:mock` you can change what the fakes report while it runs:
 
 ```bash
 curl localhost:29990/_mock -d '{"chargerMode": 7}'          # car waiting for approval
+curl localhost:29990/_mock -d '{"chargerMode": 4}'          # charger thinks the car is full (Completed)
 curl localhost:29990/_mock -d '{"soc": 95, "solar": 3.1}'   # full battery, sunny
 curl localhost:29990/_mock -d '{"gasHeating": false, "weather": "sunny", "cloudCover": 10}'
 curl localhost:29990/_mock -d '{"todayCheapImport": 3, "todaySolar": 6, "todayPeakImport": 1}'   # plug dial
