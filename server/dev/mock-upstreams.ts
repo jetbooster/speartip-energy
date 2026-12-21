@@ -61,12 +61,10 @@ const state: MockState = {
   inverterSchedule: [],
 };
 
-// Starts as it was set in the FoxESS app, so the battery job has nothing to change until a car slot appears.
+// Starts with just the overnight charge, so the battery job has nothing to change until a car slot appears.
 let schedulerGroups: SchedulerGroup[] = [
   { enable: 1, startHour: 0, startMinute: 0, endHour: 5, endMinute: 25, workMode: 'ForceCharge', minSocOnGrid: 10,
     fdSoc: 95, fdPwr: 3200, maxSoc: 100 },
-  { enable: 1, startHour: 0, startMinute: 0, endHour: 23, endMinute: 59, workMode: 'SelfUse', minSocOnGrid: 10,
-    fdSoc: 100, fdPwr: 6000, maxSoc: 100 },
 ];
 state.inverterSchedule = schedulerGroups.map(describeGroup);
 

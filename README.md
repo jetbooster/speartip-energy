@@ -58,7 +58,7 @@ The list of nudges is `NUDGES` in `server/easee/watchdog.ts`. The watchdog is di
 
 The home battery force charges overnight from 00:00 to 05:25. Intelligent Octopus Go also plans its own slots for charging the car, and the whole house gets the cheap rate during them, but those slots often run past 05:30 or start before midnight. Outside the overnight window the battery would be on self-use, and the car would drain it.
 
-So every 5 minutes the backend asks Octopus for the planned slots and rewrites the inverter's Mode Scheduler to force charge during them too, at the same power and target as overnight (3.2 kW, up to 95%). The all-day SelfUse period stays last, because the inverter goes with the first period that matches. Boost charges are left out because they're billed at the normal rate. The overnight charge is always there, so if Octopus plans nothing the battery still gets its usual night.
+So every 5 minutes the backend asks Octopus for the planned slots and rewrites the inverter's Mode Scheduler to force charge during them too, at the same power and target as overnight (3.2 kW, up to 95%). Time outside those periods runs in the inverter's own work mode, SelfUse. (The FoxESS app had an all-day SelfUse period as well, but FoxCloud sorts periods by start time, so it ended up in front of the car slots. The job removes it.) Boost charges are left out because they're billed at the normal rate. The overnight charge is always there, so if Octopus plans nothing the battery still gets its usual night.
 
 How it behaves:
 

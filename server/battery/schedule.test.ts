@@ -10,19 +10,16 @@ const times = (dispatches: ReturnType<typeof slot>[], now: Date) =>
 const EVENING = new Date('2027-01-15T20:00:00Z');
 
 describe('buildSchedule', () => {
-  test('with no car slots, matches what was set in the FoxESS app', () => {
+  test('with no car slots, just the overnight charge as set in the FoxESS app', () => {
     expect(buildSchedule([], EVENING).groups).toEqual([
       { enable: 1, startHour: 0, startMinute: 0, endHour: 5, endMinute: 25, workMode: 'ForceCharge',
         minSocOnGrid: 10, fdSoc: 95, fdPwr: 3200, maxSoc: 100 },
-      { enable: 1, startHour: 0, startMinute: 0, endHour: 23, endMinute: 59, workMode: 'SelfUse',
-        minSocOnGrid: 10, fdSoc: 100, fdPwr: 6000, maxSoc: 100 },
     ]);
   });
 
   test('carries the overnight charge on through a slot that runs past 05:30', () => {
     expect(times([slot('2027-01-16T05:30:00Z', '2027-01-16T08:00:00Z')], EVENING)).toEqual([
       '00:00-07:59 ForceCharge',
-      '00:00-23:59 SelfUse',
     ]);
   });
 
@@ -30,7 +27,6 @@ describe('buildSchedule', () => {
     expect(times([slot('2027-01-15T23:00:00Z', '2027-01-16T00:30:00Z')], EVENING)).toEqual([
       '00:00-05:25 ForceCharge',
       '23:00-23:59 ForceCharge',
-      '00:00-23:59 SelfUse',
     ]);
   });
 
@@ -38,7 +34,6 @@ describe('buildSchedule', () => {
     expect(times([slot('2027-01-15T21:00:00Z', '2027-01-15T22:30:00Z')], EVENING)).toEqual([
       '00:00-05:25 ForceCharge',
       '21:00-22:29 ForceCharge',
-      '00:00-23:59 SelfUse',
     ]);
   });
 
@@ -57,7 +52,6 @@ describe('buildSchedule', () => {
     const after = new Date('2027-01-15T22:00:00Z');
     expect(times([slot('2027-01-15T21:00:00Z', '2027-01-15T22:00:00Z')], after)).toEqual([
       '00:00-05:25 ForceCharge',
-      '00:00-23:59 SelfUse',
     ]);
   });
 
@@ -65,7 +59,6 @@ describe('buildSchedule', () => {
     const morning = new Date('2027-01-15T05:50:00Z');
     expect(times([slot('2027-01-16T06:00:00Z', '2027-01-16T07:00:00Z')], morning)).toEqual([
       '00:00-05:25 ForceCharge',
-      '00:00-23:59 SelfUse',
     ]);
   });
 
@@ -115,6 +108,18 @@ describe('sameSchedule', () => {
 
   test('notices a changed setting', () => {
     const { groups } = buildSchedule([], EVENING);
-    expect(sameSchedule([{ ...groups[0], fdPwr: 6000 }, groups[1]], groups)).toBe(false);
+    expect(sameSchedule([{ ...groups[0], fdPwr: 6000 }], groups)).toBe(false);
+  });
+
+  test('ignores order, since FoxCloud sorts periods by start time', () => {
+    const { groups } = buildSchedule([slot('2027-01-15T21:00:00Z', '2027-01-15T22:00:00Z')], EVENING);
+    expect(groups).toHaveLength(2);
+    expect(sameSchedule([...groups].reverse(), groups)).toBe(true);
+  });
+
+  test('notices the all-day SelfUse period the FoxESS app had', () => {
+    const { groups } = buildSchedule([], EVENING);
+    const selfUse = { ...groups[0], startHour: 0, startMinute: 0, endHour: 23, endMinute: 59, workMode: 'SelfUse' };
+    expect(sameSchedule([...groups, selfUse], groups)).toBe(false);
   });
 });

@@ -81,12 +81,11 @@ test('adds a car slot, and takes it out again once it has ended', async () => {
   expect(written()[0].map(describeGroup)).toEqual([
     '00:00-05:25 ForceCharge',
     '21:00-21:59 ForceCharge',
-    '00:00-23:59 SelfUse',
   ]);
   inverter = written()[0];
 
   await battery.runBatteryCheck(minutesLater(120));
-  expect(written()[1].map(describeGroup)).toEqual(['00:00-05:25 ForceCharge', '00:00-23:59 SelfUse']);
+  expect(written()[1].map(describeGroup)).toEqual(['00:00-05:25 ForceCharge']);
 });
 
 test('doesn\'t call FoxCloud while nothing changes, then checks it hourly', async () => {
@@ -100,7 +99,7 @@ test('doesn\'t call FoxCloud while nothing changes, then checks it hourly', asyn
 
 test('puts back a schedule someone changed in the FoxESS app', async () => {
   await battery.runBatteryCheck(EVENING);
-  inverter = [{ ...inverter[0], fdSoc: 50 }, inverter[1]];
+  inverter = [{ ...inverter[0], fdSoc: 50 }];
   await battery.runBatteryCheck(minutesLater(60));
   expect(written()).toEqual([buildSchedule([], EVENING).groups]);
 });
@@ -116,7 +115,7 @@ test('keeps to the last plan while Octopus is down', async () => {
   expect(sent(SET)).toHaveLength(1);
 
   await battery.runBatteryCheck(minutesLater(120));
-  expect(written()[1].map(describeGroup)).toEqual(['00:00-05:25 ForceCharge', '00:00-23:59 SelfUse']);
+  expect(written()[1].map(describeGroup)).toEqual(['00:00-05:25 ForceCharge']);
 });
 
 test('tries again next time if FoxCloud fails', async () => {
