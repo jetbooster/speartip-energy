@@ -63,6 +63,7 @@ So every 5 minutes the backend asks Octopus for the planned slots and rewrites t
 How it behaves:
 
 - Scheduler periods repeat every day, so a slot is only added within 24 hours of starting and taken out once it ends. **If the server is down when a slot ends, that period fires again the next day at the normal rate** until the server comes back.
+- While the car charges outside any slot, the battery is held where it is, so it doesn't empty itself into the car. That happens when the car finishes off after Octopus's plan has ended, or charges straight after being plugged in. The hold is a SelfUse period for the current and next half hour, with the lowest level the battery may discharge to set to its level when the hold began. It never buys grid power to top the battery up. The job reads the charger every 5 minutes, so a hold can start up to 5 minutes late. It ends at the first check after the car stops, and it stays in place if the charger can't be read.
 - If Octopus can't be reached, the job keeps to the last plan it got.
 - FoxCloud is only called when the schedule should change, plus once an hour to put back anything changed in the FoxESS app. **The backend owns the schedule now: change it in `server/battery/schedule.ts`, not in the app.**
 - The inverter takes 8 periods. If the slots don't fit, the shortest are left out and the log says so.

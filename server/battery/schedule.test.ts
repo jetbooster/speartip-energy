@@ -1,6 +1,8 @@
 import '../test/setup';
 import { describe, expect, test } from 'bun:test';
-import { buildSchedule, describeGroup, MAX_GROUPS, mergeIntervals, sameSchedule, toIntervals } from './schedule';
+import {
+  buildSchedule, describeGroup, MAX_GROUPS, mergeIntervals, sameSchedule, subtractIntervals, toIntervals,
+} from './schedule';
 
 const slot = (start: string, end: string) => ({ start: new Date(start), end: new Date(end) });
 const times = (dispatches: ReturnType<typeof slot>[], now: Date) =>
@@ -121,5 +123,39 @@ describe('sameSchedule', () => {
     const { groups } = buildSchedule([], EVENING);
     const selfUse = { ...groups[0], startHour: 0, startMinute: 0, endHour: 23, endMinute: 59, workMode: 'SelfUse' };
     expect(sameSchedule([...groups, selfUse], groups)).toBe(false);
+  });
+});
+
+describe('holding the battery while the car charges', () => {
+  test('holds the current and next half hour at the given level, in SelfUse', () => {
+    const { groups, holding } = buildSchedule([], new Date('2027-01-15T08:10:00Z'), 87.4);
+    expect(holding).toBe(true);
+    expect(groups.map(describeGroup)).toEqual(['00:00-05:25 ForceCharge', '08:00-08:59 hold at 87%']);
+    expect(groups[1]).toMatchObject({ workMode: 'SelfUse', minSocOnGrid: 87 });
+  });
+
+  test('stops at midnight and leaves the overnight charge alone', () => {
+    expect(times([], new Date('2027-01-15T23:40:00Z'))).toEqual(['00:00-05:25 ForceCharge']);
+    expect(buildSchedule([], new Date('2027-01-15T23:40:00Z'), 60).groups.map(describeGroup))
+      .toEqual(['00:00-05:25 ForceCharge', '23:30-23:59 hold at 60%']);
+  });
+
+  test('isn\'t needed while force charging', () => {
+    expect(buildSchedule([], new Date('2027-01-15T03:00:00Z'), 60).holding).toBe(false);
+  });
+
+  test('never holds below the inverter\'s 10% minimum', () => {
+    const { groups } = buildSchedule([], new Date('2027-01-15T08:10:00Z'), 4);
+    expect(groups[1].minSocOnGrid).toBe(10);
+  });
+});
+
+describe('subtractIntervals', () => {
+  test('cuts out the middle, the ends, or everything', () => {
+    expect(subtractIntervals([{ start: 0, end: 100 }], [{ start: 40, end: 60 }]))
+      .toEqual([{ start: 0, end: 40 }, { start: 60, end: 100 }]);
+    expect(subtractIntervals([{ start: 0, end: 100 }], [{ start: 0, end: 30 }, { start: 90, end: 200 }]))
+      .toEqual([{ start: 30, end: 90 }]);
+    expect(subtractIntervals([{ start: 10, end: 20 }], [{ start: 0, end: 30 }])).toEqual([]);
   });
 });

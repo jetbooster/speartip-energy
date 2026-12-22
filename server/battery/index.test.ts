@@ -1,4 +1,4 @@
-import { freshImport, mockFetch, sent, silenceConsole } from '../test/setup';
+import { freshImport, HOUR_MS, mockFetch, sent, silenceConsole, writeTokens } from '../test/setup';
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { rmSync } from 'node:fs';
 import type { SchedulerGroup } from '../foxcloud/types';
@@ -19,6 +19,9 @@ const GRAPHQL = 'POST /v1/graphql/';
 let inverter: SchedulerGroup[];
 let carSlots: { start: string; end: string }[] | null;
 let foxcloudDown: boolean;
+// The charger's power in kW (null: can't be read), and the battery's level.
+let carPower: number | null;
+let batteryLevel: number;
 
 // FoxCloud's scheduler, padded to 8 periods as the real one is, and Octopus planning `carSlots` (null: down).
 const mockUpstreams = () => mockFetch({
@@ -30,6 +33,15 @@ const mockUpstreams = () => mockFetch({
     return Response.json({ errno: 0, result: { enable: 1, groups: [...inverter, ...unused] } });
   },
   [SET]: () => Response.json({ errno: 0, result: null }),
+  'POST /op/v0/device/real/query': () =>
+    Response.json({ errno: 0, result: [{ datas: [{ variable: 'SoC', value: batteryLevel }] }] }),
+  'GET /api/chargers/TESTCHARGER/site': () => Response.json({ id: 1 }),
+  'GET /api/sites/1/state': () => carPower === null
+    ? new Response('Bad Gateway', { status: 502 })
+    : Response.json({ circuitStates: [{ chargerStates: [{
+        chargerID: 'TESTCHARGER',
+        chargerState: { chargerOpMode: carPower > 0 ? 3 : 4, isOnline: true, totalPower: carPower },
+      }] }] }),
   [GRAPHQL]: async (call) => {
     const { query } = JSON.parse(sent(GRAPHQL)[call].body as string) as { query: string };
     if (carSlots === null) {
@@ -58,6 +70,9 @@ let battery: Battery;
 beforeEach(async () => {
   silenceConsole();
   rmSync(STATE_FILE, { force: true });
+  await writeTokens(HOUR_MS);
+  carPower = 0;
+  batteryLevel = 95;
   inverter = buildSchedule([], EVENING).groups;
   carSlots = [];
   foxcloudDown = false;
@@ -127,4 +142,64 @@ test('tries again next time if FoxCloud fails', async () => {
   foxcloudDown = false;
   await battery.runBatteryCheck(minutesLater(5));
   expect(sent(SET)).toHaveLength(1);
+});
+
+test('holds the battery while the car charges outside a slot, and lets go when it stops', async () => {
+  // The car carries on past the end of its slot at 20:00.
+  carPower = 7.2;
+  batteryLevel = 94.6;
+  await battery.runBatteryCheck(minutesLater(10));
+  expect(written()[0].map(describeGroup)).toEqual(['00:00-05:25 ForceCharge', '20:00-20:59 hold at 95%']);
+  inverter = written()[0];
+
+  // The level drifts, but the hold stays where it started, so the inverter isn't rewritten.
+  batteryLevel = 93;
+  await battery.runBatteryCheck(minutesLater(15));
+  await battery.runBatteryCheck(minutesLater(35));
+  expect(written()[1].map(describeGroup)).toEqual(['00:00-05:25 ForceCharge', '20:30-21:29 hold at 95%']);
+  inverter = written()[1];
+
+  carPower = 0;
+  await battery.runBatteryCheck(minutesLater(40));
+  expect(written()[2].map(describeGroup)).toEqual(['00:00-05:25 ForceCharge']);
+});
+
+test('doesn\'t hold while the battery is force charging anyway', async () => {
+  carSlots = [{ start: '2027-01-15T19:30:00Z', end: '2027-01-15T21:30:00Z' }];
+  carPower = 7.2;
+  await battery.runBatteryCheck(EVENING);
+  expect(written()[0].map(describeGroup)).toEqual(['00:00-05:25 ForceCharge', '19:30-21:29 ForceCharge']);
+  expect(sent('POST /op/v0/device/real/query')).toHaveLength(0);
+});
+
+test('holds only the part of the hour the battery isn\'t force charging', async () => {
+  carSlots = [{ start: '2027-01-15T19:30:00Z', end: '2027-01-15T20:30:00Z' }];
+  carPower = 7.2;
+  await battery.runBatteryCheck(minutesLater(5));
+  expect(written()[0].map(describeGroup)).toEqual([
+    '00:00-05:25 ForceCharge',
+    '19:30-20:29 ForceCharge',
+    '20:30-20:59 hold at 95%',
+  ]);
+});
+
+test('keeps holding if the charger can\'t be read', async () => {
+  carPower = 7.2;
+  await battery.runBatteryCheck(EVENING);
+  inverter = written()[0];
+  carPower = null;
+  await battery.runBatteryCheck(minutesLater(5));
+  expect(sent(SET)).toHaveLength(1);
+});
+
+test('without a battery level, doesn\'t hold', async () => {
+  carPower = 7.2;
+  mockUpstreams();
+  const working = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL, init?: RequestInit) =>
+    new URL(input.toString()).pathname === '/op/v0/device/real/query'
+      ? Promise.resolve(Response.json({ errno: 40256 }))
+      : working(input, init)) as typeof fetch;
+  await battery.runBatteryCheck(EVENING);
+  expect(sent(SET)).toHaveLength(0);
 });
